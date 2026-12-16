@@ -678,6 +678,47 @@ func TestUpdateConfig(t *testing.T) {
 				},
 			},
 		},
+		// Evidence for #21305: Kueue ignores ControlPlaneHealthy today, so the
+		// cluster stays Active. A fix would change the expectations below.
+		"cluster profile reports ControlPlaneHealthy=False": {
+			reconcileFor: "worker1",
+			clusters: []kueue.MultiKueueCluster{
+				*utiltestingapi.MakeMultiKueueCluster("worker1").
+					ClusterProfile("worker1").
+					Generation(1).
+					Obj(),
+			},
+			secrets: []corev1.Secret{},
+			clusterprofiles: func() []inventoryv1alpha2.ClusterProfile {
+				cp := makeTestClusterProfile("worker1", "accessProvider1")
+				cp.Status.Conditions = []metav1.Condition{{
+					Type:               inventoryv1alpha2.ClusterConditionControlPlaneHealthy,
+					Status:             metav1.ConditionFalse,
+					Reason:             "ManagedClusterKubeAPIServerUnavailable",
+					LastTransitionTime: metav1.Now(),
+				}}
+				return []inventoryv1alpha2.ClusterProfile{cp}
+			}(),
+			cpAccessProvider: &testClusterProfileAccessProvider{
+				supportedProviders: map[string]bool{
+					"accessProvider1": true,
+				},
+			},
+			wantClusters: []kueue.MultiKueueCluster{
+				*utiltestingapi.MakeMultiKueueCluster("worker1").
+					ClusterProfile("worker1").
+					Active(metav1.ConditionTrue, "Active", "Connected", 1).
+					Generation(1).
+					Obj(),
+			},
+			wantRemoteClients: map[string]*remoteClient{
+				"worker1": {
+					config: &clientConfig{
+						RestConfig: testRestConfig(),
+					},
+				},
+			},
+		},
 		"unsupported access provider": {
 			reconcileFor: "worker1",
 			clusters: []kueue.MultiKueueCluster{
